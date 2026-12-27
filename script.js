@@ -1,228 +1,164 @@
 
 const boardEl = document.getElementById("board");
-const turnEl = document.getElementById("turn");
 const messageEl = document.getElementById("message");
+const turnEl = document.getElementById("turn");
 
 let board = [];
-let turn = "white";
+let turn = "w";
 let selected = null;
 let legalMoves = [];
 let history = [];
+let roomId = null;
+let myColor = null;
+let roomRef = null;
+let roomListener = null;
 let gameOver = false;
-let aiTimer = null;
+let online = false;
+let busy = false;
 
 const directions = [
   [-1, -1], [-1, 1],
   [1, -1], [1, 1]
 ];
 
-// AI menyusini avtomatik yaratish
-const aiStyle = document.createElement("style");
-aiStyle.textContent = `
-.mode-selector {
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:12px;
-  margin:0 auto 18px;
-  color:#e8c66d;
-  font-size:12px;
-  letter-spacing:1px;
-}
-.mode-selector select {
-  background:#17140d;
-  color:#f2d17a;
-  border:1px solid #a77d2d;
-  padding:10px 14px;
-  border-radius:8px;
-  font-weight:bold;
-}
-`;
-document.head.appendChild(aiStyle);
-
-const modeBox = document.createElement("div");
-modeBox.className = "mode-selector";
-modeBox.innerHTML = `
-  <label for="ai-level">AI DIFFICULTY</label>
-  <select id="ai-level">
-    <option value="easy">EASY</option>
-    <option value="medium" selected>MEDIUM</option>
-    <option value="hard">HARD</option>
-  </select>
-`;
-turnEl.parentNode.insertBefore(modeBox, turnEl);
-
-const aiLevel = document.getElementById("ai-level");
-
-function inside(r, c) {
-  return r >= 0 && r < 8 && c >= 0 && c < 8;
-}
-
-function copyBoard(b) {
-  return b.map(row =>
-    row.map(p => p ? {...p} : null)
-  );
-}
-
-// Yangi o'yin
-function startGame() {
-  clearTimeout(aiTimer);
-
-  board = Array.from({length: 8}, () =>
-    Array(8).fill(null)
-  );
+function initialBoard() {
+  const b = Array.from({ length: 8 }, () => Array(8).fill(null));
 
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 8; c++) {
-      if ((r + c) % 2 === 1) {
-        board[r][c] = {
-          color: "black",
-          king: false
-        };
-      }
+      if ((r + c) % 2 === 1) b[r][c] = "b";
     }
   }
 
   for (let r = 5; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      if ((r + c) % 2 === 1) {
-        board[r][c] = {
-          color: "white",
-          king: false
-        };
-      }
+      if ((r + c) % 2 === 1) b[r][c] = "w";
     }
   }
 
-  turn = "white";
-  selected = null;
-  legalMoves = [];
-  history = [];
-  gameOver = false;
-
-  messageEl.textContent = "Your turn! Select a piece.";
-  render();
+  return b;
 }
 
-// Urish imkoniyatlari
-function getCaptures(b, r, c, piece) {
-  const moves = [];
+function inside(r, c) {
+  return r >= 0 && r < 8 && c >= 0 && c < 8;
+}
 
-  if (!piece.king) {
-    for (const [dr, dc] of directions) {
-      const mr = r + dr;
-      const mc = c + dc;
-      const tr = r + dr * 2;
-      const tc = c + dc * 2;
+function colorOf(piece) {
+  return piece ? piece.toLowerCase() : null;
+}
 
-      if (
-        inside(tr, tc) &&
-        b[mr][mc] &&
-        b[mr][mc].color !== piece.color &&
-        !b[tr][tc]
-      ) {
-        moves.push({
-          r: tr,
-          c: tc,
-          captured: [mr, mc]
-        });
-      }
-    }
-  } else {
-    for (const [dr, dc] of directions) {
-      let nr = r + dr;
-      let nc = c + dc;
-      let enemy = null;
+function isKing(piece) {
+  return piece === "W" || piece === "B";
+}
 
-      while (inside(nr, nc)) {
-        const target = b[nr][nc];
+function cloneBoard(b) {
+  return b.map(row => [...row]);
+}
 
-        if (target) {
-          if (target.color === piece.color || enemy) {
-            break;
-          }
+function getCaptures(b, r, c, piece, captured = []) {
+  const color = colorOf(piece);
+  const results = [];
+  const king = isKing(piece);
 
-          enemy = [nr, nc];
-        } else if (enemy) {
-          moves.push({
-            r: nr,
-            c: nc,
-            captured: enemy
-          });
-        }
+  for (const [dr, dc] of directions) {
+    let nr = r + dr;
+    let nc = c + dc;
 
+    if (king) {
+      while (inside(nr, nc) && !b[nr][nc]) {
         nr += dr;
         nc += dc;
       }
-    }
-  }
 
-  return moves;
-}
+      if (!inside(nr, nc)) continue;
 
-// Ketma-ket urish yo'llari
-function getCapturePaths(b, r, c, piece, captured = []) {
-  const options = getCaptures(b, r, c, piece);
+      const target = b[nr][nc];
 
-  if (!options.length) {
-    return captured.length
-      ? [{path: [], captured}]
-      : [];
-  }
+      if (!target || colorOf(target) === color ||
+          captured.some(x => x[0] === nr && x[1] === nc)) continue;
 
-  let results = [];
+      let lr = nr + dr;
+      let lc = nc + dc;
 
-  for (const move of options) {
-    const next = copyBoard(b);
-    const moving = {...next[r][c]};
+      while (inside(lr, lc) && !b[lr][lc]) {
+        const next = cloneBoard(b);
+        next[r][c] = null;
+        next[nr][nc] = null;
+        next[lr][lc] = piece;
 
-    next[r][c] = null;
-    next[move.captured[0]][move.captured[1]] = null;
+        const further = getCaptures(
+          next, lr, lc, piece,
+          [...captured, [nr, nc]]
+        );
 
-    if (
-      (moving.color === "white" && move.r === 0) ||
-      (moving.color === "black" && move.r === 7)
-    ) {
-      moving.king = true;
-    }
+        if (further.length) {
+          results.push(...further);
+        } else {
+          results.push({
+            path: [[r, c], [lr, lc]],
+            board: next
+          });
+        }
 
-    next[move.r][move.c] = moving;
+        lr += dr;
+        lc += dc;
+      }
+    } else {
+      if (!inside(nr, nc)) continue;
 
-    const found = getCapturePaths(
-      next,
-      move.r,
-      move.c,
-      moving,
-      [...captured, move.captured]
-    );
+      const target = b[nr][nc];
 
-    for (const result of found) {
-      results.push({
-        path: [
-          {r: move.r, c: move.c},
-          ...result.path
-        ],
-        captured: result.captured
-      });
+      if (!target || colorOf(target) === color ||
+          captured.some(x => x[0] === nr && x[1] === nc)) continue;
+
+      const lr = nr + dr;
+      const lc = nc + dc;
+
+      if (!inside(lr, lc) || b[lr][lc]) continue;
+
+      const next = cloneBoard(b);
+      next[r][c] = null;
+      next[nr][nc] = null;
+
+      let newPiece = piece;
+
+      if (color === "w" && lr === 0) newPiece = "W";
+      if (color === "b" && lr === 7) newPiece = "B";
+
+      next[lr][lc] = newPiece;
+
+      const further = getCaptures(
+        next, lr, lc, newPiece,
+        [...captured, [nr, nc]]
+      );
+
+      if (further.length) {
+        results.push(...further);
+      } else {
+        results.push({
+          path: [[r, c], [lr, lc]],
+          board: next
+        });
+      }
     }
   }
 
   return results;
 }
 
-// Oddiy yurishlar
 function getSimpleMoves(b, r, c, piece) {
   const moves = [];
+  const color = colorOf(piece);
 
-  if (piece.king) {
+  if (isKing(piece)) {
     for (const [dr, dc] of directions) {
       let nr = r + dr;
       let nc = c + dc;
 
       while (inside(nr, nc) && !b[nr][nc]) {
         moves.push({
-          path: [{r: nr, c: nc}],
-          captured: []
+          path: [[r, c], [nr, nc]],
+          board: moveBoard(b, r, c, nr, nc, piece)
         });
 
         nr += dr;
@@ -230,7 +166,7 @@ function getSimpleMoves(b, r, c, piece) {
       }
     }
   } else {
-    const dr = piece.color === "white" ? -1 : 1;
+    const dr = color === "w" ? -1 : 1;
 
     for (const dc of [-1, 1]) {
       const nr = r + dr;
@@ -238,8 +174,8 @@ function getSimpleMoves(b, r, c, piece) {
 
       if (inside(nr, nc) && !b[nr][nc]) {
         moves.push({
-          path: [{r: nr, c: nc}],
-          captured: []
+          path: [[r, c], [nr, nc]],
+          board: moveBoard(b, r, c, nr, nc, piece)
         });
       }
     }
@@ -248,223 +184,135 @@ function getSimpleMoves(b, r, c, piece) {
   return moves;
 }
 
-// Barcha qonuniy yurishlar
-function getAllMoves(color, b = board) {
+function moveBoard(b, r, c, nr, nc, piece) {
+  const next = cloneBoard(b);
+  next[r][c] = null;
+
+  if (colorOf(piece) === "w" && nr === 0) piece = "W";
+  if (colorOf(piece) === "b" && nr === 7) piece = "B";
+
+  next[nr][nc] = piece;
+  return next;
+}
+
+function allMoves(b, color) {
   let captures = [];
   let normal = [];
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      const p = b[r][c];
+      const piece = b[r][c];
 
-      if (!p || p.color !== color) continue;
+      if (!piece || colorOf(piece) !== color) continue;
 
-      captures.push(
-        ...getCapturePaths(b, r, c, p)
-          .map(move => ({...move, from: {r, c}}))
-      );
-
-      normal.push(
-        ...getSimpleMoves(b, r, c, p)
-          .map(move => ({...move, from: {r, c}}))
-      );
+      captures.push(...getCaptures(b, r, c, piece));
+      normal.push(...getSimpleMoves(b, r, c, piece));
     }
   }
 
-  // Urish majburiy
   return captures.length ? captures : normal;
 }
 
-// Yurishni simulyatsiya qilish
-function simulateMove(b, move) {
-  const next = copyBoard(b);
-  const piece = {...next[move.from.r][move.from.c]};
+function countPieces(color) {
+  let count = 0;
 
-  next[move.from.r][move.from.c] = null;
+  board.forEach(row => row.forEach(piece => {
+    if (piece && colorOf(piece) === color) count++;
+  }));
 
-  for (const [r, c] of move.captured) {
-    next[r][c] = null;
-  }
-
-  const last = move.path[move.path.length - 1];
-
-  if (
-    (piece.color === "white" && last.r === 0) ||
-    (piece.color === "black" && last.r === 7)
-  ) {
-    piece.king = true;
-  }
-
-  next[last.r][last.c] = piece;
-
-  return next;
+  return count;
 }
 
-// AI holatini baholash
-function evaluateBoard(b) {
-  let score = 0;
-
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = b[r][c];
-
-      if (!p) continue;
-
-      const value = p.king ? 180 : 100;
-
-      if (p.color === "black") {
-        score += value;
-        if (!p.king) score += r * 3;
-      } else {
-        score -= value;
-        if (!p.king) score -= (7 - r) * 3;
-      }
-
-      if (r >= 2 && r <= 5 && c >= 2 && c <= 5) {
-        score += p.color === "black" ? 5 : -5;
-      }
-    }
-  }
-
-  return score;
-}
-
-// AI qarori
-function chooseAIMove(moves) {
-  const level = aiLevel.value;
-
-  if (level === "easy") {
-    return moves[Math.floor(Math.random() * moves.length)];
-  }
-
-  const scored = moves.map(move => {
-    const next = simulateMove(board, move);
-    let score = evaluateBoard(next);
-
-    score += move.captured.length * 80;
-
-    if (level === "medium") {
-      score += Math.random() * 35;
-    } else {
-      // Hard: raqibning javob yurishlarini hisobga olish
-      const replies = getAllMoves("white", next);
-
-      if (replies.length) {
-        let worst = Infinity;
-
-        for (const reply of replies) {
-          const afterReply = simulateMove(next, reply);
-          worst = Math.min(worst, evaluateBoard(afterReply));
-        }
-
-        score = score * 0.3 + worst * 0.7;
-      }
-
-      score += Math.random() * 2;
-    }
-
-    return {move, score};
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-
-  if (level === "medium") {
-    const top = scored.slice(0, Math.min(3, scored.length));
-    return top[Math.floor(Math.random() * top.length)].move;
-  }
-
-  return scored[0].move;
-}
-
-// Taxtani chizish
 function render() {
   boardEl.innerHTML = "";
+
+  let whiteMoves = allMoves(board, "w");
+  let blackMoves = allMoves(board, "b");
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const cell = document.createElement("div");
+      cell.className = "cell " + ((r + c) % 2 ? "dark" : "light");
 
-      cell.className =
-        "cell " + ((r + c) % 2 ? "dark" : "light");
-
-      if (selected && selected.r === r && selected.c === c) {
+      if (selected && selected[0] === r && selected[1] === c) {
         cell.classList.add("selected");
       }
 
-      const destination = legalMoves.some(move => {
-        const last = move.path[move.path.length - 1];
-        return last.r === r && last.c === c;
+      const isDestination = legalMoves.some(m => {
+        const end = m.path[m.path.length - 1];
+        return end[0] === r && end[1] === c;
       });
 
-      if (destination) cell.classList.add("legal");
+      if (isDestination) cell.classList.add("legal");
 
-      const p = board[r][c];
+      const piece = board[r][c];
 
-      if (p) {
-        const piece = document.createElement("div");
+      if (piece) {
+        const checker = document.createElement("div");
+        checker.className = "checker " +
+          (colorOf(piece) === "w" ? "white" : "black");
 
-        piece.className =
-          "checker " + p.color + (p.king ? " king" : "");
-
-        cell.appendChild(piece);
+        checker.textContent = isKing(piece) ? "♛" : "";
+        cell.appendChild(checker);
       }
 
-      cell.addEventListener("click", () => handleClick(r, c));
+      cell.addEventListener("click", () => clickCell(r, c));
       boardEl.appendChild(cell);
     }
   }
 
-  const whiteCount = board.flat().filter(
-    p => p && p.color === "white"
-  ).length;
-
-  const blackCount = board.flat().filter(
-    p => p && p.color === "black"
-  ).length;
-
   document.getElementById("white-count").textContent =
-    whiteCount + " pieces";
+    countPieces("w") + " pieces";
 
   document.getElementById("black-count").textContent =
-    blackCount + " pieces";
+    countPieces("b") + " pieces";
 
-  turnEl.textContent = gameOver
-    ? "GAME OVER"
-    : turn.toUpperCase() + "'S TURN";
+  turnEl.textContent = turn === "w" ? "WHITE'S TURN" : "BLACK'S TURN";
+
+  if (!gameOver) {
+    const moves = turn === "w" ? whiteMoves : blackMoves;
+
+    if (!moves.length) {
+      gameOver = true;
+      messageEl.textContent =
+        (turn === "w" ? "BLACK" : "WHITE") + " WINS!";
+      turnEl.textContent = "GAME OVER";
+    }
+  }
 }
 
-// Dona tanlash
-function handleClick(r, c) {
-  if (gameOver || turn !== "white") return;
+function clickCell(r, c) {
+  if (busy || gameOver) return;
+  if (online && turn !== myColor) return;
 
   const piece = board[r][c];
 
   if (selected) {
-    const matching = legalMoves.filter(move => {
-      const last = move.path[move.path.length - 1];
-      return last.r === r && last.c === c;
+    const matching = legalMoves.filter(m => {
+      const end = m.path[m.path.length - 1];
+      return end[0] === r && end[1] === c;
     });
 
     if (matching.length) {
-      makeMove(matching[0]);
+      playMove(matching[0]);
       return;
     }
   }
 
-  if (piece && piece.color === turn) {
-    const available = getAllMoves(turn).filter(
-      move => move.from.r === r && move.from.c === c
+  if (piece && colorOf(piece) === turn) {
+    const all = allMoves(board, turn);
+    const captures = all.filter(m => m.path.length > 2);
+
+    selected = [r, c];
+
+    legalMoves = all.filter(m =>
+      m.path[0][0] === r && m.path[0][1] === c
     );
 
-    if (!available.length) {
-      messageEl.textContent = "No legal moves for this piece.";
-      return;
-    }
+    messageEl.textContent = captures.length
+      ? "Capture is mandatory!"
+      : "Choose your move.";
 
-    selected = {r, c};
-    legalMoves = available;
-
-    messageEl.textContent = "Choose a highlighted square.";
     render();
   } else {
     selected = null;
@@ -473,112 +321,225 @@ function handleClick(r, c) {
   }
 }
 
-// Yurishni bajarish
-function makeMove(move) {
-  history.push({
-    board: copyBoard(board),
-    turn,
-    gameOver
-  });
+async function playMove(move) {
+  if (busy) return;
 
-  board = simulateMove(board, move);
+  busy = true;
 
+  if (!online) {
+    history.push({
+      board: cloneBoard(board),
+      turn,
+      gameOver
+    });
+  }
+
+  board = cloneBoard(move.board);
+  turn = turn === "w" ? "b" : "w";
   selected = null;
   legalMoves = [];
+  gameOver = false;
 
-  turn = turn === "white" ? "black" : "white";
-
-  checkWinner();
   render();
 
-  if (!gameOver && turn === "black") {
-    messageEl.textContent = "AI IS THINKING...";
-    aiTimer = setTimeout(runAI, 700);
-  } else if (!gameOver) {
-    messageEl.textContent = "YOUR TURN!";
+  if (online && roomRef) {
+    try {
+      await roomRef.child("game").set({
+        board,
+        turn,
+        gameOver,
+        updatedAt: Date.now()
+      });
+    } catch (error) {
+      messageEl.textContent = "Move failed: " + error.message;
+    }
   }
+
+  busy = false;
 }
 
-// AI yurishi
-function runAI() {
-  if (gameOver || turn !== "black") return;
-
-  const moves = getAllMoves("black");
-
-  if (!moves.length) {
-    checkWinner();
-    render();
+function newGame() {
+  if (online && roomRef) {
+    messageEl.textContent =
+      "Start a new online game by creating a new room.";
     return;
   }
 
-  const chosen = chooseAIMove(moves);
+  board = initialBoard();
+  turn = "w";
+  selected = null;
+  legalMoves = [];
+  history = [];
+  gameOver = false;
 
-  makeMove(chosen);
+  messageEl.textContent = "Select a piece to play.";
+  render();
 }
 
-// G'olibni aniqlash
-function checkWinner() {
-  const white = board.flat().filter(
-    p => p && p.color === "white"
-  ).length;
+function undoMove() {
+  if (online) {
+    messageEl.textContent = "Undo is disabled online.";
+    return;
+  }
 
-  const black = board.flat().filter(
-    p => p && p.color === "black"
-  ).length;
+  if (!history.length) return;
 
-  const possible = getAllMoves(turn);
+  const previous = history.pop();
 
-  if (!white || !black || !possible.length) {
-    gameOver = true;
-    clearTimeout(aiTimer);
+  board = previous.board;
+  turn = previous.turn;
+  gameOver = previous.gameOver;
+  selected = null;
+  legalMoves = [];
 
-    const winner = !white ? "BLACK" : "WHITE";
+  messageEl.textContent = "Move undone.";
+  render();
+}
 
-    messageEl.textContent =
-      winner === "WHITE"
-        ? "🏆 YOU WIN! Congratulations!"
-        : "🤖 AI WINS! Try again!";
+document.getElementById("new-game").onclick = newGame;
+document.getElementById("undo").onclick = undoMove;
+
+function makeRoomCode() {
+  return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+async function createRoom() {
+  try {
+    await window.firebaseReady;
+
+    const user = window.auth.currentUser;
+    if (!user) throw new Error("Authentication required");
+
+    const code = makeRoomCode();
+    const ref = window.db.ref("rooms/" + code);
+
+    const roomData = {
+      players: {
+        white: user.uid,
+        black: null
+      },
+      game: {
+        board: initialBoard(),
+        turn: "w",
+        gameOver: false,
+        updatedAt: Date.now()
+      }
+    };
+
+    await ref.set(roomData);
+
+    roomId = code;
+    myColor = "w";
+    online = true;
+    roomRef = ref;
+
+    document.getElementById("room-info").textContent =
+      "ROOM CODE: " + code;
+
+    document.getElementById("online-status").textContent =
+      "Waiting for your opponent...";
+
+    listenRoom();
+  } catch (error) {
+    document.getElementById("online-status").textContent =
+      "Error: " + error.message;
   }
 }
 
-// Yangi o'yin
-document.getElementById("new-game").addEventListener(
-  "click", startGame
-);
+async function joinRoom() {
+  try {
+    await window.firebaseReady;
 
-// Ortga qaytarish
-document.getElementById("undo").addEventListener(
-  "click", () => {
-    clearTimeout(aiTimer);
+    const code = document.getElementById("room-code")
+      .value.trim().toUpperCase();
 
-    if (!history.length) return;
-
-    // AI rejimida ikkala yurishni qaytarish
-    const steps = turn === "white" && history.length >= 2
-      ? 2
-      : 1;
-
-    let previous;
-
-    for (let i = 0; i < steps; i++) {
-      previous = history.pop();
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      throw new Error("Enter a valid 6-character room code.");
     }
 
-    board = previous.board;
-    turn = previous.turn;
-    gameOver = previous.gameOver;
+    const user = window.auth.currentUser;
+    if (!user) throw new Error("Authentication required");
 
-    selected = null;
-    legalMoves = [];
+    const ref = window.db.ref("rooms/" + code);
+    const snapshot = await ref.once("value");
 
-    messageEl.textContent = "Move restored.";
-    render();
+    if (!snapshot.exists()) throw new Error("Room not found.");
 
-    if (turn === "black" && !gameOver) {
-      aiTimer = setTimeout(runAI, 700);
+    const data = snapshot.val();
+
+    if (data.players.white === user.uid) {
+      throw new Error("You created this room.");
     }
+
+    if (data.players.black) {
+      throw new Error("Room is already full.");
+    }
+
+    await ref.child("players/black").set(user.uid);
+
+    roomId = code;
+    myColor = "b";
+    online = true;
+    roomRef = ref;
+
+    document.getElementById("room-info").textContent =
+      "ROOM CODE: " + code;
+
+    document.getElementById("online-status").textContent =
+      "Joined as BLACK!";
+
+    listenRoom();
+  } catch (error) {
+    document.getElementById("online-status").textContent =
+      "Error: " + error.message;
   }
-);
+}
 
-// Boshlash
-startGame();
+function listenRoom() {
+  if (roomListener && roomRef) {
+    roomRef.off("value", roomListener);
+  }
+
+  roomListener = snapshot => {
+    if (!snapshot.exists()) {
+      messageEl.textContent = "Room no longer exists.";
+      return;
+    }
+
+    const data = snapshot.val();
+
+    if (!data.players.black) {
+      document.getElementById("online-status").textContent =
+        "Waiting for opponent...";
+    } else {
+      document.getElementById("online-status").textContent =
+        "Opponent connected!";
+    }
+
+    if (data.game) {
+      board = data.game.board;
+      turn = data.game.turn;
+      gameOver = !!data.game.gameOver;
+
+      selected = null;
+      legalMoves = [];
+
+      render();
+
+      if (online && turn !== myColor && !gameOver) {
+        messageEl.textContent = "Opponent's turn.";
+      } else if (online && turn === myColor && !gameOver) {
+        messageEl.textContent = "Your turn!";
+      }
+    }
+  };
+
+  roomRef.on("value", roomListener);
+}
+
+document.getElementById("create-room").onclick = createRoom;
+document.getElementById("join-room").onclick = joinRoom;
+
+board = initialBoard();
+render();
+messageEl.textContent = "Select a piece to play.";
