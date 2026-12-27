@@ -392,3 +392,118 @@ document.getElementById("undo").addEventListener(
 );
 
 startGame();
+
+let aiTimer = null;
+let aiToken = 0;
+
+const originalMakeMove = makeMove;
+const originalStartGame = startGame;
+const originalHandleClick = handleClick;
+
+function chooseAIMove(moves) {
+  const level = document.getElementById("ai-level").value;
+
+  if (level === "easy") {
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
+
+  const scored = moves.map(move => {
+    const piece = board[move.from.r][move.from.c];
+    const last = move.path[move.path.length - 1];
+
+    let score = move.captured.length * 100;
+    
+    if (!piece.king && last.r === 7) {
+      score += 80;
+    }
+
+    if (piece.king) score += 15;
+
+    // Markaziy kataklarga yurish
+    if (last.c >= 2 && last.c <= 5) {
+      score += 8;
+    }
+
+    // Qora donalarni oldinga siljitish
+    score += last.r * 2;
+
+    if (level === "hard") {
+      score += move.path.length * 12;
+      score += Math.random() * 3;
+    } else {
+      score += Math.random() * 35;
+    }
+
+    return {move, score};
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+
+  if (level === "medium") {
+    const top = scored.slice(
+      0, Math.min(3, scored.length)
+    );
+    return top[Math.floor(Math.random() * top.length)].move;
+  }
+
+  return scored[0].move;
+}
+
+function runAI(token) {
+  if (token !== aiToken || gameOver || turn !== "black") {
+    return;
+  }
+
+  const moves = getAllMoves("black");
+
+  if (!moves.length) {
+    checkWinner();
+    render();
+    return;
+  }
+
+  const chosen = chooseAIMove(moves);
+
+  originalMakeMove(chosen);
+
+  if (!gameOver) {
+    messageEl.textContent = "YOUR TURN!";
+  }
+}
+
+makeMove = function(move) {
+  if (turn !== "white" || gameOver) return;
+
+  originalMakeMove(move);
+
+  if (!gameOver && turn === "black") {
+    messageEl.textContent = "AI IS THINKING...";
+
+    const token = aiToken;
+
+    aiTimer = setTimeout(() => {
+      runAI(token);
+    }, 800);
+  }
+};
+
+handleClick = function(r, c) {
+  if (turn === "black" || gameOver) return;
+  originalHandleClick(r, c);
+};
+
+startGame = function() {
+  aiToken++;
+
+  if (aiTimer) clearTimeout(aiTimer);
+
+  originalStartGame();
+};
+
+document.getElementById("ai-level").addEventListener(
+  "change", () => {
+    messageEl.textContent = "AI difficulty updated.";
+  }
+);
+
+startGame();
