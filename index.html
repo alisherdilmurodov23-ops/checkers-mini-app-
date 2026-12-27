@@ -10,6 +10,7 @@
 </head>
 <body>
   <main class="app">
+
     <header class="header">
       <div class="crown">♛</div>
       <h1>ROYAL CHECKERS</h1>
@@ -24,7 +25,9 @@
           <small id="white-count">12 pieces</small>
         </div>
       </div>
+
       <div class="vs">VS</div>
+
       <div class="player">
         <span class="piece black-piece"></span>
         <div>
@@ -33,27 +36,84 @@
         </div>
       </div>
     </section>
-    
-<div class="mode-selector">
-  <label for="ai-level">AI DIFFICULTY</label>
-  <select id="ai-level">
-    <option value="easy">EASY</option>
-    <option value="medium" selected>MEDIUM</option>
-    <option value="hard">HARD</option>
-  </select>
-</div>
 
-  <div class="turn" id="turn">WHITE'S TURN</div>
+    <div class="turn" id="turn">WHITE'S TURN</div>
 
-    <section id="board" class="board" aria-label="Checkers board"></section>
+    <section id="board" class="board"
+      aria-label="Checkers board"></section>
 
     <div class="controls">
       <button id="new-game">↻ NEW GAME</button>
       <button id="undo">↶ UNDO</button>
     </div>
 
-    <p id="message" role="status">Select a piece to play.</p>
+    <p id="message" role="status">
+      Select a piece to play.
+    </p>
+
+    <section class="online-section">
+      <h2>ONLINE MULTIPLAYER</h2>
+
+      <button id="create-room">
+        CREATE ROOM
+      </button>
+
+      <div class="join-room">
+        <input
+          id="room-code"
+          type="text"
+          placeholder="Enter room code"
+          maxlength="6"
+        >
+        <button id="join-room">
+          JOIN ROOM
+        </button>
+      </div>
+
+      <p id="online-status">
+        Connecting to Firebase...
+      </p>
+
+      <p id="room-info"></p>
+    </section>
+
   </main>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBHl2a8dk6n8l_Ma1xh6z8D-vj1igePjwA",
+      authDomain: "royal-checkers-96585.firebaseapp.com",
+      databaseURL: "https://royal-checkers-96585-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "royal-checkers-96585",
+      storageBucket: "royal-checkers-96585.firebasestorage.app",
+      messagingSenderId: "188404348122",
+      appId: "1:188404348122:web:8cea1f4cf499db6add21e3",
+      measurementId: "G-N91C9BPB9P"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+
+    window.auth = firebase.auth();
+    window.db = firebase.database();
+
+    window.firebaseReady = window.auth
+      .signInAnonymously()
+      .then((result) => {
+        document.getElementById("online-status").textContent =
+          "Firebase connected!";
+        return result.user;
+      })
+      .catch((error) => {
+        document.getElementById("online-status").textContent =
+          "Connection error: " + error.message;
+        throw error;
+      });
+  </script>
 
   <script src="script.js"></script>
 </body>
