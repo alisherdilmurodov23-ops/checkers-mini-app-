@@ -1,0 +1,51 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080808">
+  <title>Royal Checkers</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="crown">♛</div>
+      <h1>ROYAL CHECKERS</h1>
+      <p>THE ULTIMATE CHECKERS EXPERIENCE</p>
+    </header>
+
+    <section class="game-info">
+      <div class="player">
+        <span class="piece white-piece"></span>
+        <div>
+          <strong>WHITE</strong>
+          <small id="white-count">12 pieces</small>
+        </div>
+      </div>
+      <div class="vs">VS</div>
+      <div class="player">
+        <span class="piece black-piece"></span>
+        <div>
+          <strong>BLACK</strong>
+          <small id="black-count">12 pieces</small>
+        </div>
+      </div>
+    </section>
+
+    <div class="turn" id="turn">WHITE'S TURN</div>
+
+    <section id="board" class="board" aria-label="Checkers board"></section>
+
+    <div class="controls">
+      <button id="new-game">↻ NEW GAME</button>
+      <button id="undo">↶ UNDO</button>
+    </div>
+
+    <p id="message" role="status">Select a piece to play.</p>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
