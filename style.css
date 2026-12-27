@@ -213,3 +213,23 @@ button:active {
     padding: 10px 6px;
   }
 }
+
+.mode-selector {
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #e8c66d;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.mode-selector select {
+  background: #17140d;
+  color: #f2d17a;
+  border: 1px solid #a77d2d;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-weight: bold;
+}
