@@ -9,11 +9,50 @@ let selected = null;
 let legalMoves = [];
 let history = [];
 let gameOver = false;
+let aiTimer = null;
 
 const directions = [
   [-1, -1], [-1, 1],
   [1, -1], [1, 1]
 ];
+
+// AI menyusini avtomatik yaratish
+const aiStyle = document.createElement("style");
+aiStyle.textContent = `
+.mode-selector {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  margin:0 auto 18px;
+  color:#e8c66d;
+  font-size:12px;
+  letter-spacing:1px;
+}
+.mode-selector select {
+  background:#17140d;
+  color:#f2d17a;
+  border:1px solid #a77d2d;
+  padding:10px 14px;
+  border-radius:8px;
+  font-weight:bold;
+}
+`;
+document.head.appendChild(aiStyle);
+
+const modeBox = document.createElement("div");
+modeBox.className = "mode-selector";
+modeBox.innerHTML = `
+  <label for="ai-level">AI DIFFICULTY</label>
+  <select id="ai-level">
+    <option value="easy">EASY</option>
+    <option value="medium" selected>MEDIUM</option>
+    <option value="hard">HARD</option>
+  </select>
+`;
+turnEl.parentNode.insertBefore(modeBox, turnEl);
+
+const aiLevel = document.getElementById("ai-level");
 
 function inside(r, c) {
   return r >= 0 && r < 8 && c >= 0 && c < 8;
@@ -25,7 +64,10 @@ function copyBoard(b) {
   );
 }
 
+// Yangi o'yin
 function startGame() {
+  clearTimeout(aiTimer);
+
   board = Array.from({length: 8}, () =>
     Array(8).fill(null)
   );
@@ -33,7 +75,10 @@ function startGame() {
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 8; c++) {
       if ((r + c) % 2 === 1) {
-        board[r][c] = {color: "black", king: false};
+        board[r][c] = {
+          color: "black",
+          king: false
+        };
       }
     }
   }
@@ -41,7 +86,10 @@ function startGame() {
   for (let r = 5; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       if ((r + c) % 2 === 1) {
-        board[r][c] = {color: "white", king: false};
+        board[r][c] = {
+          color: "white",
+          king: false
+        };
       }
     }
   }
@@ -52,10 +100,11 @@ function startGame() {
   history = [];
   gameOver = false;
 
-  messageEl.textContent = "Select a piece to play.";
+  messageEl.textContent = "Your turn! Select a piece.";
   render();
 }
 
+// Urish imkoniyatlari
 function getCaptures(b, r, c, piece) {
   const moves = [];
 
@@ -89,7 +138,10 @@ function getCaptures(b, r, c, piece) {
         const target = b[nr][nc];
 
         if (target) {
-          if (target.color === piece.color || enemy) break;
+          if (target.color === piece.color || enemy) {
+            break;
+          }
+
           enemy = [nr, nc];
         } else if (enemy) {
           moves.push({
@@ -108,12 +160,13 @@ function getCaptures(b, r, c, piece) {
   return moves;
 }
 
+// Ketma-ket urish yo'llari
 function getCapturePaths(b, r, c, piece, captured = []) {
   const options = getCaptures(b, r, c, piece);
 
   if (!options.length) {
     return captured.length
-      ? [{path: [{r, c}], captured}]
+      ? [{path: [], captured}]
       : [];
   }
 
@@ -126,10 +179,12 @@ function getCapturePaths(b, r, c, piece, captured = []) {
     next[r][c] = null;
     next[move.captured[0]][move.captured[1]] = null;
 
-    moving.king =
-      moving.king ||
+    if (
       (moving.color === "white" && move.r === 0) ||
-      (moving.color === "black" && move.r === 7);
+      (moving.color === "black" && move.r === 7)
+    ) {
+      moving.king = true;
+    }
 
     next[move.r][move.c] = moving;
 
@@ -155,6 +210,7 @@ function getCapturePaths(b, r, c, piece, captured = []) {
   return results;
 }
 
+// Oddiy yurishlar
 function getSimpleMoves(b, r, c, piece) {
   const moves = [];
 
@@ -192,31 +248,135 @@ function getSimpleMoves(b, r, c, piece) {
   return moves;
 }
 
-function getAllMoves(color) {
+// Barcha qonuniy yurishlar
+function getAllMoves(color, b = board) {
   let captures = [];
   let normal = [];
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      const p = board[r][c];
+      const p = b[r][c];
 
       if (!p || p.color !== color) continue;
 
       captures.push(
-        ...getCapturePaths(board, r, c, p)
+        ...getCapturePaths(b, r, c, p)
           .map(move => ({...move, from: {r, c}}))
       );
 
       normal.push(
-        ...getSimpleMoves(board, r, c, p)
+        ...getSimpleMoves(b, r, c, p)
           .map(move => ({...move, from: {r, c}}))
       );
     }
   }
 
+  // Urish majburiy
   return captures.length ? captures : normal;
 }
 
+// Yurishni simulyatsiya qilish
+function simulateMove(b, move) {
+  const next = copyBoard(b);
+  const piece = {...next[move.from.r][move.from.c]};
+
+  next[move.from.r][move.from.c] = null;
+
+  for (const [r, c] of move.captured) {
+    next[r][c] = null;
+  }
+
+  const last = move.path[move.path.length - 1];
+
+  if (
+    (piece.color === "white" && last.r === 0) ||
+    (piece.color === "black" && last.r === 7)
+  ) {
+    piece.king = true;
+  }
+
+  next[last.r][last.c] = piece;
+
+  return next;
+}
+
+// AI holatini baholash
+function evaluateBoard(b) {
+  let score = 0;
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = b[r][c];
+
+      if (!p) continue;
+
+      const value = p.king ? 180 : 100;
+
+      if (p.color === "black") {
+        score += value;
+        if (!p.king) score += r * 3;
+      } else {
+        score -= value;
+        if (!p.king) score -= (7 - r) * 3;
+      }
+
+      if (r >= 2 && r <= 5 && c >= 2 && c <= 5) {
+        score += p.color === "black" ? 5 : -5;
+      }
+    }
+  }
+
+  return score;
+}
+
+// AI qarori
+function chooseAIMove(moves) {
+  const level = aiLevel.value;
+
+  if (level === "easy") {
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
+
+  const scored = moves.map(move => {
+    const next = simulateMove(board, move);
+    let score = evaluateBoard(next);
+
+    score += move.captured.length * 80;
+
+    if (level === "medium") {
+      score += Math.random() * 35;
+    } else {
+      // Hard: raqibning javob yurishlarini hisobga olish
+      const replies = getAllMoves("white", next);
+
+      if (replies.length) {
+        let worst = Infinity;
+
+        for (const reply of replies) {
+          const afterReply = simulateMove(next, reply);
+          worst = Math.min(worst, evaluateBoard(afterReply));
+        }
+
+        score = score * 0.3 + worst * 0.7;
+      }
+
+      score += Math.random() * 2;
+    }
+
+    return {move, score};
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+
+  if (level === "medium") {
+    const top = scored.slice(0, Math.min(3, scored.length));
+    return top[Math.floor(Math.random() * top.length)].move;
+  }
+
+  return scored[0].move;
+}
+
+// Taxtani chizish
 function render() {
   boardEl.innerHTML = "";
 
@@ -242,6 +402,7 @@ function render() {
 
       if (p) {
         const piece = document.createElement("div");
+
         piece.className =
           "checker " + p.color + (p.king ? " king" : "");
 
@@ -272,8 +433,9 @@ function render() {
     : turn.toUpperCase() + "'S TURN";
 }
 
+// Dona tanlash
 function handleClick(r, c) {
-  if (gameOver) return;
+  if (gameOver || turn !== "white") return;
 
   const piece = board[r][c];
 
@@ -290,8 +452,7 @@ function handleClick(r, c) {
   }
 
   if (piece && piece.color === turn) {
-    const all = getAllMoves(turn);
-    const available = all.filter(
+    const available = getAllMoves(turn).filter(
       move => move.from.r === r && move.from.c === c
     );
 
@@ -302,6 +463,7 @@ function handleClick(r, c) {
 
     selected = {r, c};
     legalMoves = available;
+
     messageEl.textContent = "Choose a highlighted square.";
     render();
   } else {
@@ -311,6 +473,7 @@ function handleClick(r, c) {
   }
 }
 
+// Yurishni bajarish
 function makeMove(move) {
   history.push({
     board: copyBoard(board),
@@ -318,25 +481,7 @@ function makeMove(move) {
     gameOver
   });
 
-  const {r, c} = move.from;
-  const piece = {...board[r][c]};
-
-  board[r][c] = null;
-
-  for (const [cr, cc] of move.captured) {
-    board[cr][cc] = null;
-  }
-
-  const last = move.path[move.path.length - 1];
-
-  if (
-    (piece.color === "white" && last.r === 0) ||
-    (piece.color === "black" && last.r === 7)
-  ) {
-    piece.king = true;
-  }
-
-  board[last.r][last.c] = piece;
+  board = simulateMove(board, move);
 
   selected = null;
   legalMoves = [];
@@ -345,114 +490,18 @@ function makeMove(move) {
 
   checkWinner();
   render();
-}
 
-function checkWinner() {
-  const white = board.flat().filter(
-    p => p && p.color === "white"
-  ).length;
-
-  const black = board.flat().filter(
-    p => p && p.color === "black"
-  ).length;
-
-  if (!white || !black || !getAllMoves(turn).length) {
-    gameOver = true;
-
-    const winner = !white ? "BLACK" : "WHITE";
-
-    messageEl.textContent =
-      "🏆 " + winner + " WINS! Congratulations!";
-  } else {
-    messageEl.textContent =
-      turn.toUpperCase() + "'S TURN";
+  if (!gameOver && turn === "black") {
+    messageEl.textContent = "AI IS THINKING...";
+    aiTimer = setTimeout(runAI, 700);
+  } else if (!gameOver) {
+    messageEl.textContent = "YOUR TURN!";
   }
 }
 
-document.getElementById("new-game").addEventListener(
-  "click", startGame
-);
-
-document.getElementById("undo").addEventListener(
-  "click", () => {
-    if (!history.length) return;
-
-    const previous = history.pop();
-
-    board = previous.board;
-    turn = previous.turn;
-    gameOver = previous.gameOver;
-
-    selected = null;
-    legalMoves = [];
-
-    messageEl.textContent = "Previous move restored.";
-    render();
-  }
-);
-
-startGame();
-
-let aiTimer = null;
-let aiToken = 0;
-
-const originalMakeMove = makeMove;
-const originalStartGame = startGame;
-const originalHandleClick = handleClick;
-
-function chooseAIMove(moves) {
-  const level = document.getElementById("ai-level").value;
-
-  if (level === "easy") {
-    return moves[Math.floor(Math.random() * moves.length)];
-  }
-
-  const scored = moves.map(move => {
-    const piece = board[move.from.r][move.from.c];
-    const last = move.path[move.path.length - 1];
-
-    let score = move.captured.length * 100;
-    
-    if (!piece.king && last.r === 7) {
-      score += 80;
-    }
-
-    if (piece.king) score += 15;
-
-    // Markaziy kataklarga yurish
-    if (last.c >= 2 && last.c <= 5) {
-      score += 8;
-    }
-
-    // Qora donalarni oldinga siljitish
-    score += last.r * 2;
-
-    if (level === "hard") {
-      score += move.path.length * 12;
-      score += Math.random() * 3;
-    } else {
-      score += Math.random() * 35;
-    }
-
-    return {move, score};
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-
-  if (level === "medium") {
-    const top = scored.slice(
-      0, Math.min(3, scored.length)
-    );
-    return top[Math.floor(Math.random() * top.length)].move;
-  }
-
-  return scored[0].move;
-}
-
-function runAI(token) {
-  if (token !== aiToken || gameOver || turn !== "black") {
-    return;
-  }
+// AI yurishi
+function runAI() {
+  if (gameOver || turn !== "black") return;
 
   const moves = getAllMoves("black");
 
@@ -464,46 +513,72 @@ function runAI(token) {
 
   const chosen = chooseAIMove(moves);
 
-  originalMakeMove(chosen);
+  makeMove(chosen);
+}
 
-  if (!gameOver) {
-    messageEl.textContent = "YOUR TURN!";
+// G'olibni aniqlash
+function checkWinner() {
+  const white = board.flat().filter(
+    p => p && p.color === "white"
+  ).length;
+
+  const black = board.flat().filter(
+    p => p && p.color === "black"
+  ).length;
+
+  const possible = getAllMoves(turn);
+
+  if (!white || !black || !possible.length) {
+    gameOver = true;
+    clearTimeout(aiTimer);
+
+    const winner = !white ? "BLACK" : "WHITE";
+
+    messageEl.textContent =
+      winner === "WHITE"
+        ? "🏆 YOU WIN! Congratulations!"
+        : "🤖 AI WINS! Try again!";
   }
 }
 
-makeMove = function(move) {
-  if (turn !== "white" || gameOver) return;
+// Yangi o'yin
+document.getElementById("new-game").addEventListener(
+  "click", startGame
+);
 
-  originalMakeMove(move);
+// Ortga qaytarish
+document.getElementById("undo").addEventListener(
+  "click", () => {
+    clearTimeout(aiTimer);
 
-  if (!gameOver && turn === "black") {
-    messageEl.textContent = "AI IS THINKING...";
+    if (!history.length) return;
 
-    const token = aiToken;
+    // AI rejimida ikkala yurishni qaytarish
+    const steps = turn === "white" && history.length >= 2
+      ? 2
+      : 1;
 
-    aiTimer = setTimeout(() => {
-      runAI(token);
-    }, 800);
-  }
-};
+    let previous;
 
-handleClick = function(r, c) {
-  if (turn === "black" || gameOver) return;
-  originalHandleClick(r, c);
-};
+    for (let i = 0; i < steps; i++) {
+      previous = history.pop();
+    }
 
-startGame = function() {
-  aiToken++;
+    board = previous.board;
+    turn = previous.turn;
+    gameOver = previous.gameOver;
 
-  if (aiTimer) clearTimeout(aiTimer);
+    selected = null;
+    legalMoves = [];
 
-  originalStartGame();
-};
+    messageEl.textContent = "Move restored.";
+    render();
 
-document.getElementById("ai-level").addEventListener(
-  "change", () => {
-    messageEl.textContent = "AI difficulty updated.";
+    if (turn === "black" && !gameOver) {
+      aiTimer = setTimeout(runAI, 700);
+    }
   }
 );
 
+// Boshlash
 startGame();
